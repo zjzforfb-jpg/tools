@@ -1,0 +1,1258 @@
+﻿<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>割手 - 视频镜头分割</title>
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@4.12.14/dist/full.min.css" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        
+        [data-theme="dark"] body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+        }
+
+        [data-theme="light"] body {
+            min-height: 100vh;
+            background: linear-gradient(135deg, #f5f7fa 0%, #e4e8ec 50%, #d1d8e0 100%);
+        }
+
+        [data-theme="dark"] .glass {
+            background: rgba(255,255,255,0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        [data-theme="light"] .glass {
+            background: rgba(255,255,255,0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(0,0,0,0.1);
+        }
+
+        .scene-card {
+            position: relative;
+            border-radius: 14px;
+            overflow: hidden;
+            transition: transform 0.3s, box-shadow 0.3s;
+        }
+
+        .scene-card:hover {
+            transform: translateY(-6px) scale(1.02);
+            box-shadow: 0 12px 36px rgba(0,0,0,0.4);
+        }
+
+        .scene-download-btn {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 32px;
+            height: 32px;
+            background: rgba(0,0,0,0.6);
+            border: none;
+            border-radius: 50%;
+            color: #e2e8f0;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            opacity: 0;
+            transition: all 0.2s;
+            z-index: 2;
+        }
+
+        .scene-card:hover .scene-download-btn {
+            opacity: 1;
+        }
+
+        .scene-download-btn:hover {
+            background: #22c55e;
+            color: white;
+            transform: scale(1.1);
+        }
+
+        .scene-image-wrapper {
+            position: relative;
+            cursor: pointer;
+        }
+
+        .scene-image-wrapper::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 32px;
+            height: 32px;
+            background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' stroke='white' viewBox='0 0 24 24'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z'/%3E%3C/svg%3E") center/contain no-repeat;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+
+        .scene-image-wrapper:hover::after {
+            opacity: 0.8;
+        }
+
+        .scene-image {
+            width: 100%;
+            aspect-ratio: 9/16;
+            object-fit: cover;
+            display: block;
+        }
+
+        [data-theme="dark"] .task-item {
+            background: rgba(255,255,255,0.02);
+        }
+
+        [data-theme="light"] .task-item {
+            background: rgba(255,255,255,0.5);
+        }
+
+        [data-theme="dark"] .task-item:hover {
+            background: rgba(255,255,255,0.08);
+        }
+
+        [data-theme="light"] .task-item:hover {
+            background: rgba(255,255,255,0.8);
+        }
+
+        [data-theme="dark"] .task-item.active {
+            border-color: #3b82f6;
+            background: rgba(59,130,246,0.15);
+        }
+
+        [data-theme="light"] .task-item.active {
+            border-color: #3b82f6;
+            background: rgba(59,130,246,0.1);
+        }
+
+        .task-item {
+            border-radius: 6px;
+            padding: 6px 8px;
+            margin-bottom: 4px;
+            margin-left: 8px;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 1px solid transparent;
+            user-select: none;
+        }
+
+        .task-item.sortable-ghost {
+            opacity: 0.4;
+            background: rgba(59,130,246,0.2);
+        }
+
+        .task-item.sortable-chosen {
+            box-shadow: 0 4px 12px rgba(59,130,246,0.3);
+        }
+
+        .task-item.sortable-drag {
+            opacity: 0.9;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        }
+
+        [data-theme="dark"] .task-item.sortable-drag {
+            background: rgba(30,30,50,0.95);
+        }
+
+        [data-theme="light"] .task-item.sortable-drag {
+            background: rgba(255,255,255,0.95);
+        }
+
+        .group-header {
+            border-radius: 8px;
+            padding: 6px 8px;
+            margin-bottom: 4px;
+            user-select: none;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+
+        [data-theme="dark"] .group-header:hover {
+            background: rgba(255,255,255,0.05);
+        }
+
+        [data-theme="light"] .group-header:hover {
+            background: rgba(0,0,0,0.05);
+        }
+
+        .group-header.selected {
+            background: rgba(59,130,246,0.2);
+            border: 2px solid rgba(59,130,246,0.5);
+        }
+
+        .group-header.drag-over {
+            background: rgba(34,197,94,0.2);
+            border: 2px dashed #22c55e;
+        }
+
+        .group-header.sortable-ghost {
+            opacity: 0.4;
+        }
+
+        .group-header.sortable-drag {
+            opacity: 0.9;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+        }
+
+        [data-theme="dark"] .group-header.sortable-drag {
+            background: rgba(30,30,50,0.95);
+        }
+
+        [data-theme="light"] .group-header.sortable-drag {
+            background: rgba(255,255,255,0.95);
+        }
+
+        .group-drag-handle {
+            cursor: grab;
+            color: #6b7280;
+            display: flex;
+            align-items: center;
+            padding: 0;
+            font-size: 10px;
+        }
+
+        .group-drag-handle:active {
+            cursor: grabbing;
+        }
+
+        .group-name {
+            flex: 1;
+            font-size: 12px;
+            font-weight: 600;
+            padding: 2px 4px;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+
+        [data-theme="dark"] .group-name:hover {
+            background: rgba(255,255,255,0.1);
+        }
+
+        [data-theme="light"] .group-name:hover {
+            background: rgba(0,0,0,0.05);
+        }
+
+        [data-theme="dark"] .group-name input {
+            background: rgba(255,255,255,0.1);
+            border: 1px solid #3b82f6;
+            color: white;
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-size: 12px;
+            width: 100%;
+            outline: none;
+        }
+
+        [data-theme="light"] .group-name input {
+            background: rgba(255,255,255,0.8);
+            border: 1px solid #3b82f6;
+            color: #1a1a2e;
+            padding: 2px 4px;
+            border-radius: 4px;
+            font-size: 12px;
+            width: 100%;
+            outline: none;
+        }
+
+        .group-toggle {
+            width: 14px;
+            height: 14px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #6b7280;
+            transition: transform 0.2s;
+            font-size: 8px;
+        }
+
+        .group-toggle.collapsed {
+            transform: rotate(-90deg);
+        }
+
+        .group-actions {
+            display: flex;
+            gap: 4px;
+            align-items: center;
+        }
+
+        .group-actions button {
+            background: none;
+            border: none;
+            color: #6b7280;
+            cursor: pointer;
+            padding: 0;
+            border-radius: 4px;
+            display: flex;
+            align-items: center;
+            font-size: 10px;
+        }
+
+        [data-theme="dark"] .group-actions button:hover {
+            color: #e2e8f0;
+            background: rgba(255,255,255,0.1);
+        }
+
+        [data-theme="light"] .group-actions button:hover {
+            color: #1a1a2e;
+            background: rgba(0,0,0,0.1);
+        }
+
+        .group-tasks {
+            margin-top: 2px;
+            margin-bottom: 4px;
+            min-height: 10px;
+        }
+
+        .group-tasks.hidden {
+            display: none;
+        }
+
+        .status-pending { background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%); color: #1e293b; }
+        .status-processing { background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%); color: white; }
+        .status-completed { background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%); color: white; }
+        .status-failed { background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%); color: white; }
+
+        .drop-zone {
+            border: 3px dashed rgba(128,128,128,0.4);
+            border-radius: 20px;
+            transition: all 0.3s;
+        }
+
+        .drop-zone.drag-over {
+            border-color: #22c55e;
+            background: rgba(34,197,94,0.1);
+            transform: scale(1.01);
+        }
+
+        .lightbox {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 200;
+            cursor: zoom-out;
+        }
+
+        [data-theme="dark"] .lightbox {
+            background: rgba(0,0,0,0.9);
+        }
+
+        [data-theme="light"] .lightbox {
+            background: rgba(255,255,255,0.95);
+        }
+
+        .lightbox.active {
+            display: flex;
+        }
+
+        .lightbox-img {
+            max-width: 90%;
+            max-height: 90%;
+            object-fit: contain;
+            border-radius: 8px;
+        }
+
+        .welcome-icon {
+            animation: float 3s ease-in-out infinite;
+            display: inline-block;
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0) rotate(0deg); }
+            25% { transform: translateY(-8px) rotate(-5deg); }
+            75% { transform: translateY(-8px) rotate(5deg); }
+        }
+
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(128,128,128,0.3); border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(128,128,128,0.5); }
+
+        .task-drag-handle {
+            cursor: grab;
+            color: #6b7280;
+            padding: 0;
+            margin-right: 2px;
+            display: flex;
+            align-items: center;
+            font-size: 10px;
+        }
+
+        .task-drag-handle:active {
+            cursor: grabbing;
+        }
+
+        .task-status-dot {
+            font-size: 12px;
+            padding: 0 2px;
+        }
+
+        .task-delete-btn {
+            background: none;
+            border: none;
+            color: #6b7280;
+            cursor: pointer;
+            padding: 0 2px;
+            font-size: 10px;
+            opacity: 0;
+            transition: all 0.2s;
+        }
+
+        .task-item:hover .task-delete-btn {
+            opacity: 1;
+        }
+
+        .task-delete-btn:hover {
+            color: #ef4444;
+            transform: scale(1.2);
+        }
+
+        .theme-toggle {
+            position: relative;
+            width: 60px;
+            height: 30px;
+            background: rgba(128,128,128,0.3);
+            border-radius: 15px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        [data-theme="dark"] .theme-toggle {
+            background: linear-gradient(135deg, #1e3a5f 0%, #0f3460 100%);
+        }
+
+        [data-theme="light"] .theme-toggle {
+            background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+        }
+
+        .theme-toggle-knob {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 26px;
+            height: 26px;
+            background: white;
+            border-radius: 50%;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        }
+
+        [data-theme="light"] .theme-toggle-knob {
+            left: 32px;
+        }
+
+        [data-theme="dark"] .text-content {
+            color: #e2e8f0;
+        }
+
+        [data-theme="light"] .text-content {
+            color: #1a1a2e;
+        }
+
+        [data-theme="dark"] .text-muted {
+            color: #6b7280;
+        }
+
+        [data-theme="light"] .text-muted {
+            color: #6b7280;
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 4px;
+            background: rgba(128,128,128,0.3);
+            border-radius: 2px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+
+        .progress-bar-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+            transition: width 0.3s;
+        }
+
+        .processing-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(0,0,0,0.8);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 300;
+        }
+
+        .processing-card {
+            background: rgba(30,30,50,0.95);
+            border-radius: 16px;
+            padding: 32px;
+            text-align: center;
+            max-width: 400px;
+        }
+
+        .processing-spinner {
+            font-size: 48px;
+            animation: spin 2s linear infinite;
+        }
+
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div id="app"></div>
+
+    <script>
+        const STORAGE_KEY_GROUPS = 'vidcut_groups';
+        const STORAGE_KEY_GROUP_ORDER = 'vidcut_group_order';
+        const STORAGE_KEY_THEME = 'vidcut_theme';
+        const STORAGE_KEY_SORT_MODE = 'vidcut_sort_mode';
+        const STORAGE_KEY_TASKS = 'vidcut_tasks';
+
+        let groups = [];
+        let groupOrder = [];
+        let sortMode = 'time';
+        let selectedGroupId = null;
+        let activeTaskId = null;
+        let groupSortables = [];
+
+        function $(sel) { return document.querySelector(sel); }
+        function $$(sel) { return document.querySelectorAll(sel); }
+
+        function initTheme() {
+            const savedTheme = localStorage.getItem(STORAGE_KEY_THEME) || 'dark';
+            document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+
+        function toggleTheme() {
+            const currentTheme = document.documentElement.getAttribute('data-theme');
+            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', newTheme);
+            localStorage.setItem(STORAGE_KEY_THEME, newTheme);
+            render();
+        }
+
+        function saveGroupsToStorage() {
+            const groupsData = groups.map(g => ({
+                id: g.id,
+                name: g.name,
+                taskIds: g.tasks.map(t => t.id)
+            }));
+            localStorage.setItem(STORAGE_KEY_GROUPS, JSON.stringify(groupsData));
+            localStorage.setItem(STORAGE_KEY_GROUP_ORDER, JSON.stringify(groupOrder));
+            
+            const allTasks = {};
+            groups.forEach(g => {
+                g.tasks.forEach(t => {
+                    const taskData = {
+                        id: t.id,
+                        filename: t.filename,
+                        status: t.status,
+                        progress: t.progress,
+                        scenes: t.scenes,
+                        createdAt: t.createdAt,
+                        error: t.error
+                    };
+                    allTasks[t.id] = taskData;
+                });
+            });
+            localStorage.setItem(STORAGE_KEY_TASKS, JSON.stringify(allTasks));
+        }
+
+        function loadGroupsFromStorage() {
+            try {
+                const groupsData = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUPS) || '[]');
+                const savedOrder = JSON.parse(localStorage.getItem(STORAGE_KEY_GROUP_ORDER) || '[]');
+                const savedTasks = JSON.parse(localStorage.getItem(STORAGE_KEY_TASKS) || '{}');
+                
+                if (groupsData.length > 0) {
+                    groups = groupsData.map(g => {
+                        const tasks = (g.taskIds || []).map(taskId => savedTasks[taskId]).filter(Boolean);
+                        return {
+                            id: g.id,
+                            name: g.name,
+                            tasks: tasks,
+                            taskOrder: []
+                        };
+                    });
+                    groupOrder = savedOrder.length > 0 ? savedOrder : groupsData.map(g => g.id);
+                }
+            } catch (e) {
+                console.error('加载分组数据失败', e);
+            }
+        }
+
+        function defaultGroup() {
+            return { id: '__default__', name: '未分组', taskOrder: [], tasks: [] };
+        }
+
+        function initGroups() {
+            loadGroupsFromStorage();
+            if (groups.length === 0) {
+                const defaultGrp = defaultGroup();
+                groups = [defaultGrp];
+                groupOrder = [defaultGrp.id];
+                saveGroupsToStorage();
+            }
+        }
+
+        function getGroup(groupId) {
+            return groups.find(g => g.id === groupId) || defaultGroup();
+        }
+
+        function getOrderedGroups() {
+            const ordered = groupOrder.map(id => groups.find(g => g.id === id)).filter(Boolean);
+            return ordered.length > 0 ? ordered : [...groups];
+        }
+
+        function addGroup() {
+            const name = prompt('📁 请输入分组名称：');
+            if (!name || !name.trim()) return;
+            const id = 'g_' + Date.now();
+            const group = { id, name: name.trim(), taskOrder: [], tasks: [] };
+            groups.push(group);
+            groupOrder.push(id);
+            saveGroupsToStorage();
+            render();
+        }
+
+        function deleteGroup(groupId) {
+            if (groupId === '__default__') return;
+            if (!confirm('🗑️ 删除分组后任务将移至未分组，确定删除？')) return;
+            const group = getGroup(groupId);
+            const defaultGrp = getGroup('__default__');
+            group.tasks.forEach(task => {
+                if (!defaultGrp.tasks.find(t => t.id === task.id)) {
+                    defaultGrp.tasks.push(task);
+                }
+            });
+            group.tasks = [];
+            group.taskOrder = [];
+            groups = groups.filter(g => g.id !== groupId);
+            groupOrder = groupOrder.filter(id => id !== groupId);
+            if (selectedGroupId === groupId) {
+                selectedGroupId = null;
+            }
+            saveGroupsToStorage();
+            render();
+        }
+
+        function renameGroup(groupId) {
+            const group = getGroup(groupId);
+            const name = prompt('✏️ 请输入新的分组名称：', group.name);
+            if (!name || !name.trim()) return;
+            group.name = name.trim();
+            saveGroupsToStorage();
+            render();
+        }
+
+        function toggleGroup(groupId) {
+            const el = document.getElementById(`group-tasks-${groupId}`);
+            const toggle = document.getElementById(`group-toggle-${groupId}`);
+            if (el) el.classList.toggle('hidden');
+            if (toggle) toggle.classList.toggle('collapsed');
+        }
+
+        function selectGroup(groupId) {
+            if (selectedGroupId === groupId) {
+                selectedGroupId = null;
+            } else {
+                selectedGroupId = groupId;
+            }
+            render();
+        }
+
+        function truncateFilename(name) {
+            if (name.length <= 14) return name;
+            return name.substring(0, 5) + '…' + name.substring(name.length - 6);
+        }
+
+        function sortTasks(tasks) {
+            const sorted = [...tasks];
+            if (sortMode === 'name') {
+                sorted.sort((a, b) => a.filename.localeCompare(b.filename, 'zh'));
+            } else {
+                sorted.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            }
+            return sorted;
+        }
+
+        function setSortMode(mode) {
+            sortMode = mode;
+            localStorage.setItem(STORAGE_KEY_SORT_MODE, mode);
+            render();
+        }
+
+        function render() {
+            const theme = document.documentElement.getAttribute('data-theme');
+            
+            const orderedGroups = getOrderedGroups();
+            let groupsHtml = `
+                <div class="sort-buttons flex gap-1 mb-2 px-1">
+                    <button class="btn btn-xs ${sortMode === 'time' ? 'btn-primary' : 'btn-ghost'} px-2 h-5 text-[10px] rounded-full flex items-center gap-1" onclick="setSortMode('time')">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>时间
+                    </button>
+                    <button class="btn btn-xs ${sortMode === 'name' ? 'btn-primary' : 'btn-ghost'} px-2 h-5 text-[10px] rounded-full flex items-center gap-1" onclick="setSortMode('name')">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4h13M3 8h7m-7 4h7m-7 4h13"/></svg>名称
+                    </button>
+                </div>
+            `;
+
+            orderedGroups.forEach(group => {
+                const isDefault = group.id === '__default__';
+                const isCollapsed = false;
+                const isSelected = group.id === selectedGroupId;
+                const sortedTasks = sortTasks(group.tasks);
+
+                groupsHtml += `
+                    <div class="group-header ${isSelected ? 'selected' : ''}" 
+                         data-group-id="${group.id}" 
+                         ondblclick="renameGroup('${group.id}')"
+                         onclick="selectGroup('${group.id}')">
+                        <span class="group-drag-handle" onclick="event.stopPropagation()">
+                            <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M7 2a2 2 0 10.001 4.001A2 2 0 007 2zm0 6a2 2 0 10.001 4.001A2 2 0 007 8zm0 6a2 2 0 10.001 4.001A2 2 0 007 14zm6-8a2 2 0 10-.001-4.001A2 2 0 0013 6zm0 2a2 2 0 10.001 4.001A2 2 0 0013 8zm0 6a2 2 0 10.001 4.001A2 2 0 0013 14z"/></svg>
+                        </span>
+                        <span class="group-toggle ${isCollapsed ? 'collapsed' : ''}" id="group-toggle-${group.id}" onclick="event.stopPropagation(); toggleGroup('${group.id}')">
+                            <svg class="w-2 h-2" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>
+                        </span>
+                        <span class="group-name text-content" title="${group.name}">${group.name}</span>
+                        <div class="group-actions" onclick="event.stopPropagation()">
+                            ${!isDefault ? `<button onclick="deleteGroup('${group.id}')" title="删除分组" class="hover:text-red-400"><svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>` : ''}
+                        </div>
+                    </div>
+                    <div class="group-tasks ${isCollapsed ? 'hidden' : ''}" id="group-tasks-${group.id}" data-group-id="${group.id}">
+                        ${sortedTasks.map(task => renderTaskItem(task, group.id)).join('')}
+                        ${sortedTasks.length === 0 ? '<div class="text-center text-muted text-[10px] py-2 opacity-50">空</div>' : ''}
+                    </div>
+                `;
+            });
+
+            let mainContent = '';
+            const activeTask = findTask(activeTaskId);
+            
+            if (activeTask && activeTask.status === 'completed' && activeTask.scenes) {
+                mainContent = `
+                    <h2 class="text-xl font-bold text-content mb-4 flex items-center gap-2">
+                        <svg class="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                        ${activeTask.filename} 
+                        <span class="text-sm font-normal text-muted">- ${activeTask.scenes.length} 个镜头</span>
+                    </h2>
+                    <div class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-8 xl:grid-cols-10 gap-4">
+                        ${activeTask.scenes.map(scene => `
+                            <div class="scene-card glass">
+                                <button class="scene-download-btn" onclick="downloadScene('${activeTask.id}', ${scene.index})" title="保存图片">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                                </button>
+                                <div class="scene-image-wrapper" onclick="openLightbox('${scene.image}')">
+                                    <img class="scene-image" src="${scene.image}" alt="">
+                                </div>
+                                <div class="p-2">
+                                    <div class="text-xs text-muted">#${scene.index}</div>
+                                    <div class="text-sm font-bold text-cyan-400">${scene.duration}s</div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                    <div class="mt-4">
+                        <button class="btn btn-primary btn-sm gap-2" onclick="downloadAllScenes('${activeTask.id}')">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+                            下载全部首帧图
+                        </button>
+                    </div>
+                `;
+            } else if (activeTask && activeTask.status === 'processing') {
+                mainContent = `
+                    <div class="glass p-8 text-center rounded-xl">
+                        <div class="text-4xl mb-4 processing-spinner">
+                            <svg class="w-12 h-12 mx-auto text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+                        </div>
+                        <h3 class="text-xl font-bold text-content mb-2">正在处理视频...</h3>
+                        <p class="text-muted mb-4">${activeTask.filename}</p>
+                        <div class="progress-bar">
+                            <div class="progress-bar-fill" style="width: ${activeTask.progress}%"></div>
+                        </div>
+                        <p class="text-sm text-muted mt-2">${activeTask.progress}%</p>
+                    </div>
+                `;
+            } else {
+                mainContent = `
+                    <div class="drop-zone glass p-16 text-center" id="drop-zone">
+                        <div class="welcome-icon text-6xl mb-4">
+                            <svg class="w-16 h-16 mx-auto text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/></svg>
+                        </div>
+                        <h2 class="text-2xl font-bold mb-2 text-content">拖入视频文件开始分割</h2>
+                        <p class="text-muted mb-6">支持 MP4、MOV、WEBM 等格式，纯前端处理</p>
+                        <input type="file" id="file-input" accept="video/*" multiple style="display:none">
+                        <button class="btn btn-primary gap-2" onclick="document.getElementById('file-input').click()">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+                            选择视频文件
+                        </button>
+                    </div>
+                `;
+            }
+
+            $('#app').innerHTML = `
+                <div class="min-h-screen flex flex-col">
+                    <header class="glass sticky top-0 z-10 px-6 py-4 flex items-center justify-between">
+                        <div class="flex items-center gap-4">
+                            <h1 class="text-xl font-bold bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
+                                割手
+                            </h1>
+                            ${selectedGroupId ? `
+                                <span class="text-xs px-3 py-1 rounded-full glass bg-blue-500/20 text-blue-300">
+                                    <svg class="w-3 h-3 inline mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/></svg>${getGroup(selectedGroupId).name}
+                                </span>
+                            ` : ''}
+                        </div>
+                        <div class="flex items-center gap-3">
+                            <div class="theme-toggle" onclick="toggleTheme()" title="切换主题">
+                                <div class="theme-toggle-knob">
+                                    <svg class="w-4 h-4 ${theme === 'dark' ? 'text-blue-400' : 'text-yellow-400'}" fill="${theme === 'dark' ? 'currentColor' : 'none'}" stroke="currentColor" viewBox="0 0 24 24">
+                                        ${theme === 'dark' 
+                                            ? '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.353 15.293a1 1 0 01.058.058l.058.058a8 8 0 01-11.314 0 8 8 0 010-11.314 8 8 0 0111.314 0 1 1 0 01.058.058l.058.058z"/>'
+                                            : '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>'
+                                        }
+                                    </svg>
+                                </div>
+                            </div>
+                        </div>
+                    </header>
+
+                    <div class="flex flex-1 overflow-hidden">
+                        <aside class="w-56 glass border-r border-white/10 flex flex-col flex-shrink-0">
+                            <div class="p-2 border-b border-white/10 flex-shrink-0">
+                                <div class="flex items-center justify-between">
+                                    <span class="text-[10px] text-muted flex items-center gap-1">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+                                        任务列表
+                                    </span>
+                                    <button class="btn btn-xs btn-ghost px-1 h-4 text-[10px] flex items-center" onclick="addGroup()">
+                                        <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="flex-1 overflow-y-auto p-2" id="task-list">
+                                ${groupsHtml}
+                            </div>
+                        </aside>
+
+                        <main class="flex-1 overflow-auto p-6">
+                            ${mainContent}
+                        </main>
+                    </div>
+                </div>
+
+                <div class="lightbox" id="lightbox" onclick="closeLightbox()">
+                    <button class="absolute top-4 right-4 btn btn-ghost btn-circle text-white text-2xl" onclick="closeLightbox()">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                    <img class="lightbox-img" id="lightbox-img" src="" alt="">
+                </div>
+            `;
+
+            initSortables();
+            initDropZone();
+        }
+
+        function renderTaskItem(task, groupId) {
+            const statusIcons = {
+                pending: '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>',
+                processing: '<svg class="w-3 h-3 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>',
+                completed: '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>',
+                failed: '<svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>'
+            };
+            return `
+                <div class="task-item ${task.id === activeTaskId ? 'active' : ''}" 
+                     data-task-id="${task.id}" 
+                     data-group-id="${groupId}"
+                     onclick="selectTask('${task.id}')">
+                    <div class="flex items-center gap-1">
+                        <span class="task-drag-handle" onclick="event.stopPropagation()">
+                            <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M7 2a2 2 0 10.001 4.001A2 2 0 007 2zm0 6a2 2 0 10.001 4.001A2 2 0 007 8zm0 6a2 2 0 10.001 4.001A2 2 0 007 14zm6-8a2 2 0 10-.001-4.001A2 2 0 0013 6zm0 2a2 2 0 10.001 4.001A2 2 0 0013 8zm0 6a2 2 0 10.001 4.001A2 2 0 0013 14z"/></svg>
+                        </span>
+                        <svg class="w-3 h-3 text-blue-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                        <span class="text-xs font-medium truncate flex-1 text-content" title="${task.filename}">${truncateFilename(task.filename)}</span>
+                        <span class="task-status-dot status-${task.status}" title="${task.status}">${statusIcons[task.status] || ''}</span>
+                        <button class="task-delete-btn" onclick="event.stopPropagation(); deleteTask('${task.id}')">
+                            <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function initSortables() {
+            groupSortables.forEach(s => s.destroy && s.destroy());
+            groupSortables = [];
+
+            const taskListEl = $('#task-list');
+            const groupHeaders = taskListEl.querySelectorAll('.group-header');
+            
+            if (groupHeaders.length > 1) {
+                groupSortables.push(new Sortable(taskListEl, {
+                    group: 'groups',
+                    handle: '.group-drag-handle',
+                    draggable: '.group-header',
+                    animation: 150,
+                    ghostClass: 'sortable-ghost',
+                    chosenClass: 'sortable-chosen',
+                    dragClass: 'sortable-drag',
+                    onEnd: function(evt) {
+                        const newOrder = [];
+                        taskListEl.querySelectorAll('.group-header').forEach(el => {
+                            newOrder.push(el.dataset.groupId);
+                        });
+                        groupOrder = newOrder;
+                        saveGroupsToStorage();
+                    }
+                }));
+            }
+
+            $$('.group-tasks').forEach(el => {
+                const sortable = new Sortable(el, {
+                    group: {
+                        name: 'tasks',
+                        put: true,
+                        pull: true
+                    },
+                    animation: 150,
+                    ghostClass: 'sortable-ghost',
+                    chosenClass: 'sortable-chosen',
+                    dragClass: 'sortable-drag',
+                    onEnd: function(evt) {
+                        const taskId = evt.item.dataset.taskId;
+                        const fromGroupId = evt.from.dataset.groupId;
+                        const toGroupId = evt.to.dataset.groupId;
+                        moveTaskToGroup(taskId, fromGroupId, toGroupId);
+                    }
+                });
+                groupSortables.push(sortable);
+            });
+
+            $$('.group-header').forEach(header => {
+                header.addEventListener('dragover', (e) => {
+                    if (e.dataTransfer.types.includes('Files')) {
+                        e.preventDefault();
+                        header.classList.add('drag-over');
+                    }
+                });
+                header.addEventListener('dragleave', () => {
+                    header.classList.remove('drag-over');
+                });
+                header.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    header.classList.remove('drag-over');
+                    const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('video/'));
+                    if (files.length > 0) {
+                        const groupId = header.dataset.groupId;
+                        processFiles(files, groupId);
+                    }
+                });
+            });
+        }
+
+        function moveTaskToGroup(taskId, fromGroupId, toGroupId) {
+            if (fromGroupId === toGroupId) return;
+            
+            const fromGroup = getGroup(fromGroupId);
+            const toGroup = getGroup(toGroupId);
+            
+            const taskIdx = fromGroup.tasks.findIndex(t => t.id === taskId);
+            if (taskIdx === -1) return;
+            
+            const task = fromGroup.tasks.splice(taskIdx, 1)[0];
+            toGroup.tasks.push(task);
+            
+            saveGroupsToStorage();
+            render();
+        }
+
+        function initDropZone() {
+            const dropZone = $('#drop-zone');
+            const fileInput = $('#file-input');
+            
+            if (!dropZone || !fileInput) return;
+
+            dropZone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                dropZone.classList.add('drag-over');
+            });
+            
+            dropZone.addEventListener('dragleave', () => {
+                dropZone.classList.remove('drag-over');
+            });
+            
+            dropZone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                dropZone.classList.remove('drag-over');
+                const files = Array.from(e.dataTransfer.files).filter(f => f.type.startsWith('video/'));
+                if (files.length > 0) {
+                    processFiles(files, selectedGroupId || '__default__');
+                }
+            });
+
+            fileInput.addEventListener('change', () => {
+                const files = Array.from(fileInput.files).filter(f => f.type.startsWith('video/'));
+                if (files.length > 0) {
+                    processFiles(files, selectedGroupId || '__default__');
+                }
+                fileInput.value = '';
+            });
+        }
+
+        function findTask(taskId) {
+            for (const group of groups) {
+                const task = group.tasks.find(t => t.id === taskId);
+                if (task) return task;
+            }
+            return null;
+        }
+
+        function selectTask(taskId) {
+            activeTaskId = taskId;
+            render();
+        }
+
+        function deleteTask(taskId) {
+            for (const group of groups) {
+                const idx = group.tasks.findIndex(t => t.id === taskId);
+                if (idx !== -1) {
+                    group.tasks.splice(idx, 1);
+                    break;
+                }
+            }
+            if (activeTaskId === taskId) {
+                activeTaskId = null;
+            }
+            saveGroupsToStorage();
+            render();
+        }
+
+        function openLightbox(src) {
+            $('#lightbox-img').src = src;
+            $('#lightbox').classList.add('active');
+        }
+
+        function closeLightbox() {
+            $('#lightbox').classList.remove('active');
+        }
+
+        async function processFiles(files, groupId) {
+            const group = getGroup(groupId);
+            
+            for (const file of files) {
+                const taskId = 't_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+                const task = {
+                    id: taskId,
+                    filename: file.name,
+                    status: 'processing',
+                    progress: 0,
+                    scenes: [],
+                    createdAt: Date.now(),
+                    file: file
+                };
+                
+                group.tasks.push(task);
+                activeTaskId = taskId;
+                saveGroupsToStorage();
+                render();
+                
+                try {
+                    await processVideo(task);
+                    task.status = 'completed';
+                    task.progress = 100;
+                } catch (err) {
+                    console.error('处理失败:', err);
+                    task.status = 'failed';
+                    task.error = err.message;
+                }
+                
+                saveGroupsToStorage();
+                render();
+            }
+        }
+
+        async function processVideo(task) {
+            const video = document.createElement('video');
+            video.src = URL.createObjectURL(task.file);
+            video.muted = true;
+            
+            await new Promise((resolve, reject) => {
+                video.onloadedmetadata = resolve;
+                video.onerror = reject;
+            });
+            
+            const duration = video.duration;
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            
+            const scenes = [];
+            const sampleInterval = 0.5;
+            const threshold = 0.15;
+            
+            let lastFrameData = null;
+            let currentSceneStart = 0;
+            let frameIndex = 0;
+            
+            const totalSamples = Math.floor(duration / sampleInterval);
+            
+            for (let t = 0; t < duration; t += sampleInterval) {
+                video.currentTime = t;
+                await new Promise(resolve => video.onseeked = resolve);
+                
+                ctx.drawImage(video, 0, 0);
+                const frameData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                
+                if (lastFrameData) {
+                    const diff = calculateFrameDifference(lastFrameData, frameData);
+                    
+                    if (diff > threshold) {
+                        const sceneImage = canvas.toDataURL('image/png');
+                        scenes.push({
+                            index: scenes.length + 1,
+                            time: t,
+                            duration: Math.round((t - currentSceneStart) * 10) / 10,
+                            image: sceneImage
+                        });
+                        currentSceneStart = t;
+                    }
+                } else {
+                    const sceneImage = canvas.toDataURL('image/png');
+                    scenes.push({
+                        index: 1,
+                        time: 0,
+                        duration: 0,
+                        image: sceneImage
+                    });
+                }
+                
+                lastFrameData = frameData;
+                frameIndex++;
+                
+                task.progress = Math.round((frameIndex / totalSamples) * 100);
+                render();
+            }
+            
+            if (scenes.length > 0) {
+                const lastScene = scenes[scenes.length - 1];
+                lastScene.duration = Math.round((duration - lastScene.time) * 10) / 10;
+            }
+            
+            task.scenes = scenes;
+            URL.revokeObjectURL(video.src);
+        }
+
+        function calculateFrameDifference(frame1, frame2) {
+            const data1 = frame1.data;
+            const data2 = frame2.data;
+            const length = data1.length;
+            
+            let totalDiff = 0;
+            const sampleSize = Math.floor(length / 4 / 100) * 4;
+            
+            for (let i = 0; i < sampleSize; i += 4) {
+                const idx = Math.floor(Math.random() * length / 4) * 4;
+                const r1 = data1[idx], g1 = data1[idx + 1], b1 = data1[idx + 2];
+                const r2 = data2[idx], g2 = data2[idx + 1], b2 = data2[idx + 2];
+                
+                const diff = Math.abs(r1 - r2) + Math.abs(g1 - g2) + Math.abs(b1 - b2);
+                totalDiff += diff / (255 * 3);
+            }
+            
+            return totalDiff / (sampleSize / 4);
+        }
+
+        async function downloadScene(taskId, sceneIndex) {
+            const task = findTask(taskId);
+            if (!task || !task.scenes) return;
+            
+            const scene = task.scenes.find(s => s.index === sceneIndex);
+            if (!scene) return;
+            
+            const link = document.createElement('a');
+            link.href = scene.image;
+            link.download = `${task.filename}_镜头${sceneIndex.toString().padStart(3, '0')}.png`;
+            link.click();
+        }
+
+        async function downloadAllScenes(taskId) {
+            const task = findTask(taskId);
+            if (!task || !task.scenes || task.scenes.length === 0) return;
+            
+            const zip = new JSZip();
+            
+            for (const scene of task.scenes) {
+                const base64Data = scene.image.split(',')[1];
+                zip.file(`${task.filename}_镜头${scene.index.toString().padStart(3, '0')}.png`, base64Data, { base64: true });
+            }
+            
+            const content = await zip.generateAsync({ type: 'blob' });
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(content);
+            link.download = `${task.filename}_首帧图.zip`;
+            link.click();
+            URL.revokeObjectURL(link.href);
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closeLightbox();
+        });
+
+        document.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            if (e.dataTransfer.types.includes('Files')) {
+                const dropZone = $('#drop-zone');
+                if (dropZone) {
+                    dropZone.classList.add('drag-over');
+                }
+            }
+        });
+
+        document.addEventListener('dragleave', (e) => {
+            if (e.relatedTarget === null) {
+                const dropZone = $('#drop-zone');
+                if (dropZone) {
+                    dropZone.classList.remove('drag-over');
+                }
+            }
+        });
+
+        document.addEventListener('drop', (e) => {
+            const dropZone = $('#drop-zone');
+            if (dropZone) {
+                dropZone.classList.remove('drag-over');
+            }
+        });
+
+        initTheme();
+        initGroups();
+        sortMode = localStorage.getItem(STORAGE_KEY_SORT_MODE) || 'time';
+        render();
+    </script>
+</body>
+</html>
